@@ -37,7 +37,7 @@ Qed.
 
 Section mpred.
 
-Context `{!VSTGS OK_ty Σ} {OK_spec : Jext_spec Σ}.
+Context `{!VSTGS OK_ty Σ} {OK_spec : rext_spec OK_ty}.
 
 Lemma _guard_mono: forall ge E Delta f (P Q: assert) k,
   (P ⊢ Q) ->

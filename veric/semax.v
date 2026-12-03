@@ -34,7 +34,7 @@ Class VSTGS OK_ty Σ :=
 
 Section mpred.
 
-Context `{!VSTGS OK_ty Σ} (OK_spec : Jext_spec Σ).
+Context `{!VSTGS OK_ty Σ} (OK_spec : rext_spec OK_ty).
 
 Definition closed_wrt_modvars c (F: assert) : Prop :=
     closed_wrt_vars (modifiedvars c) F.
@@ -179,11 +179,11 @@ Definition semax_external
    ∀ args: list val,
    ■ (⌜Val.has_type_list args (sig_args (ef_sig ef))⌝ ∧
      (P x (filter_genv gx, args) ∗ F) ={E x}=∗
-   ∀ m σ z, state_interp m σ z -∗ ∃ x': Jext_spec_type OK_spec ef,
-    state_interp m σ z ∗ Jext_spec_pre OK_spec ef x' (genv_symb_injective gx) ts args ∗
+      ∀ m σ z, state_interp m σ z -∗ ∃ x': ext_spec_type OK_spec ef,
+    ⌜ext_spec_pre OK_spec ef x' (genv_symb_injective gx) ts args z σ⌝ ∧ state_interp m σ z ∗
      (*□*) ∀ tret: rettype, ∀ ret: option val, ∀ m': mem, ∀ σ', ∀ z': OK_ty,
-      |={E x}=> state_interp m' σ' z' -∗ Jext_spec_post OK_spec ef x' (genv_symb_injective gx) tret ret -∗
-      state_interp m' σ' z' ∗ Q x (make_ext_rval (filter_genv gx) tret ret) ∗ F).
+      ⌜ext_spec_post OK_spec ef x' (genv_symb_injective gx) tret ret z' σ'⌝ → |={E x}=>
+        state_interp m' σ' z' -∗ state_interp m' σ' z' ∗ Q x (make_ext_rval (filter_genv gx) tret ret) ∗ F).
 
 Lemma Forall2_implication {A B} (P Q:A -> B -> Prop) (PQ:forall a b, P a b -> Q a b):
   forall l t, Forall2 P l t -> Forall2 Q l t.
@@ -217,16 +217,17 @@ Proof.
   iMod ("H" $! _ (F ∗ F1) with "[$P1 $F $F1]") as "H1"; first done.
   iMod "Hmask" as "_".
   iIntros "!>" (???) "s".
-  iDestruct ("H1" with "s") as (x') "(? & ? & H')".
-  iExists x'; iFrame; iIntros (?????).
+  iDestruct ("H1" with "s") as (x' Hpre) "(s & H')".
+  iExists x'; iSplit; first done.
+  iFrame "s"; iIntros (tret ret m' σ' z' Hpost).
   iMod (fupd_mask_subseteq (E1 x1)) as "Hmask"; first done.
-  iMod ("H'" $! _ _ _ _ _) as "H'".
+  iMod ("H'" $! tret ret m' σ' z' Hpost) as "H'".
   iMod "Hmask" as "_".
-  iIntros "!> s Hpost"; iDestruct ("H'" with "s Hpost") as "($ & Q1 & $ & F1)".
+  iIntros "!> s"; iDestruct ("H'" with "s") as "($ & Q1 & $ & F1)".
   iApply (HQ with "[$F1 $Q1]"); iPureIntro; split; auto.
   destruct tret, ret; auto.
 Qed.
-
+  
 Definition tc_option_val (sig: type) (ret: option val) :=
   match sig, ret with
     | Tvoid, _ => True%type

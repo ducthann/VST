@@ -72,7 +72,7 @@ Qed.
 
 Section SemaxContext.
 
-Context `{!VSTGS OK_ty Σ} {OK_spec : Jext_spec Σ}.
+Context `{!VSTGS OK_ty Σ} {OK_spec : rext_spec OK_ty}.
 
 Lemma guard_environ_put_te':
  forall ge te ve Delta id v k,

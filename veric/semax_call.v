@@ -29,8 +29,8 @@ Proof. induction l; simpl; trivial. f_equal; trivial . Qed.
 
 Section mpred.
 
-Context `{!VSTGS OK_ty Σ} {OK_spec : Jext_spec Σ} {CS: compspecs}.
-
+Context `{!VSTGS OK_ty Σ} {OK_spec : rext_spec OK_ty} {CS: compspecs}.
+  
 Lemma typecheck_expr_sound' :
   forall {CS'} Delta rho e,
     typecheck_environ Delta rho ->
@@ -664,20 +664,21 @@ iMod ("He" $! psi x1 (F0 rho ∗ F1 rho) (typlist_of_typelist tys) args with "[F
 iMod "Hmask" as "_".
 clear TC8. simpl fst in *. simpl snd in *.
 rewrite /jsafeN jsafe_unfold /jsafe_pre.
-iIntros "!> !>" (??) "s"; iDestruct ("He1" with "s") as (x') "(s & pre & post)".
+iIntros "!> !>" (??) "s"; iDestruct ("He1" with "s") as (x' Hpre) "(s & post)".
 destruct Hinline as [Hinline | ?]; last done.
-iRight; iRight; iExists e, _, _; iSplit.
-{ iPureIntro; simpl.
-  rewrite Hinline //. }
-rewrite Eef TTL3; iFrame.
+iRight; iRight; iExists e, _, x'.
+rewrite Eef TTL3.
+iSplit.
+{ iPureIntro; simpl; split; [rewrite Hinline // | done]. }
+iFrame "s".
 iDestruct "rguard" as "#rguard".
 iNext.
-iIntros (???? [??]).
+iIntros (???? [??] Hpost).
 iMod (fupd_mask_subseteq (nE x1)) as "Hmask"; first done.
-iMod ("post" $! _ _ _ _ _) as "post".
-iMod "Hmask" as "_"; iIntros "!> s H".
+iMod ("post" $! _ _ _ _ _ Hpost) as "post".
+iMod "Hmask" as "_"; iIntros "!> s".
 iExists _; iSplit; first done.
-iDestruct ("post" with "s H") as "($ & Q & F0 & F)".
+iDestruct ("post" with "s") as "($ & Q & F0 & F)".
 iDestruct ("Htc" with "[Q]") as %Htc; first by iFrame.
 pose (tx' := match ret,ret0 with
                    | Some id, Some v => Maps.PTree.set id v tx

@@ -14,41 +14,31 @@ Require Import VST.veric.tycontext.
 
 Local Open Scope nat_scope.
 
-(* Can we use external_specifications on rmaps instead of mems here? Or avoid the
-   external_function architecture entirely and keep the extspecs in separation logic? *)
-Class Jext_spec Σ :=
-  { Jext_spec_type : external_function -> Type
-  ; Jext_spec_pre: forall e: external_function,
-    Jext_spec_type e -> injective_PTree Values.block -> list typ -> list val -> iProp Σ
-  ; Jext_spec_post: forall e: external_function,
-    Jext_spec_type e -> injective_PTree Values.block -> rettype -> option val -> iProp Σ
-  ; Jext_spec_exit: option val -> iProp Σ }.
-
-Arguments Jext_spec_type {Σ} _ _.
-Arguments Jext_spec_pre {Σ} _ _ _ _ _ _.
-Arguments Jext_spec_post {Σ} _ _ _ _ _ _.
-Arguments Jext_spec_exit {Σ} _ _.
+(* External specifications on rmaps: the pre/exit conditions see the thread's
+   rmap σ, and the postcondition sees the new rmap σ' after the call. *)
+Definition rext_spec (Z : Type) := external_specification rmap external_function Z.
 
 (*! The void ext_spec *)
-Definition void_spec Σ : Jext_spec Σ :=
-  Build_Jext_spec Σ
+Definition void_spec T : rext_spec T :=
+    Build_external_specification
+      rmap external_function T
       (fun ef => False%type)
-      (fun ef Hef ge tys vl => False)
-      (fun ef Hef ge ty vl => False)
-      (fun rv => False).
+      (fun ef Hef ge tys vl z σ => False%type)
+      (fun ef Hef ge ty vl z σ => False%type)
+      (fun rv z σ => False%type).
 
 Section upd_exit.
-  Context {Σ : gFunctors}.
-  Variable spec : Jext_spec Σ.
+  Context {Z : Type}.
+  Variable spec : rext_spec Z.
 
-  Definition upd_exit' (Q_exit : option val -> iProp Σ) :=
-  {| Jext_spec_type := Jext_spec_type spec
-   ; Jext_spec_pre := Jext_spec_pre spec
-   ; Jext_spec_post := Jext_spec_post spec
-   ; Jext_spec_exit := Q_exit |}.
+  Definition upd_exit' (Q_exit : option val -> Z -> rmap -> Prop) : rext_spec Z :=
+  {| ext_spec_type := ext_spec_type spec
+   ; ext_spec_pre := ext_spec_pre spec
+   ; ext_spec_post := ext_spec_post spec
+   ; ext_spec_exit := Q_exit |}.
 
-  Definition upd_exit (ef : external_function) (x : Jext_spec_type spec ef) ge :=
-    upd_exit' (Jext_spec_post spec ef x ge (sig_res (ef_sig ef))).
+  Definition upd_exit (ef : external_function) (x : ext_spec_type spec ef) ge :=
+    upd_exit' (ext_spec_post spec ef x ge (sig_res (ef_sig ef))).
 
 End upd_exit.
 
@@ -60,7 +50,7 @@ Section juicy_safety.
   Context {G C Z:Type}.
   Context {genv_symb: G -> injective_PTree Values.block}.
   Context (Hcore:@CoreSemantics C mem).
-  Variable (Hspec : Jext_spec Σ).
+  Variable (Hspec : rext_spec Z).
   Variable ge : G.
 
   Context `{!gen_heapGS share address resource Σ} `{!externalGS Z Σ} `{!invGS_gen hlc Σ}.
@@ -82,11 +72,13 @@ Definition state_interp m σ z := mem_rmap_auth m σ ∗ ext_auth z.
 Program Definition jsafe_pre
     (jsafe : coPset -d> Z -d> C -d> iPropO Σ) : coPset -d> Z -d> C -d> iPropO Σ := λ E z c,
   |={E}=> ∀ m σ, state_interp m σ z -∗
-      (∃ i, ⌜halted Hcore c i⌝ ∧ state_interp m σ z ∗ Jext_spec_exit Hspec (Some (Vint i))) ∨
+      (∃ i, ⌜halted Hcore c i⌝ ∧ state_interp m σ z ∗ ⌜ext_spec_exit Hspec (Some (Vint i)) z σ⌝) ∨
                   (|={E}=> ∃ c' m' σ', ⌜corestep Hcore c m c' m' /\ resource_decay (Mem.nextblock m) σ σ'⌝ ∧ state_interp m' σ' z ∗ ▷ jsafe E z c') ∨
-      (∃ e args x, ⌜at_external Hcore c m = Some (e, args)⌝ ∧ state_interp m σ z ∗ Jext_spec_pre Hspec e x (genv_symb ge) (sig_args (ef_sig e)) args ∗
+      (∃ e args x, ⌜at_external Hcore c m = Some (e, args) ∧
+                    ext_spec_pre Hspec e x (genv_symb ge) (sig_args (ef_sig e)) args z σ⌝ ∧ state_interp m σ z ∗
          ▷ (∀ ret m' σ' z', ⌜Val.has_type_list args (sig_args (ef_sig e)) ∧ Builtins0.val_opt_has_rettype ret (sig_res (ef_sig e))⌝ →
-          |={E}=> state_interp m' σ' z' -∗ Jext_spec_post Hspec e x (genv_symb ge) (sig_res (ef_sig e)) ret -∗
+          ⌜ext_spec_post Hspec e x (genv_symb ge) (sig_res (ef_sig e)) ret z' σ'⌝ →
+          |={E}=> state_interp m' σ' z' -∗
           ∃ c', ⌜after_external Hcore ret c m' = Some c'⌝ ∧ state_interp m' σ' z' ∗ jsafe E z' c')).
 
 Local Instance jsafe_pre_contractive : Contractive jsafe_pre.
@@ -123,11 +115,11 @@ Proof.
     iExists _, _, _; iSplit; first done.
     iFrame; by iApply "IH".
   - iRight; iRight.
-    iDestruct "H" as (???) "($ & $ & $ & H)".
-    iIntros "!>" (?????).
-    iMod (fupd_mask_subseteq E1) as "Hclose"; first done; iMod ("H" with "[%]") as "H'"; first done; iMod "Hclose" as "_".
-    iIntros "!> S Hpost".
-    iDestruct ("H'" with "S Hpost") as (??) "[? Hpost]"; iExists _; iFrame "%"; iFrame.
+    iDestruct "H" as (???) "($ & $ & H)".
+    iIntros "!>" (?????) "%Hpost".
+    iMod (fupd_mask_subseteq E1) as "Hclose"; first done; iMod ("H" with "[%] [%]") as "H'"; [done..|]; iMod "Hclose" as "_".
+    iIntros "!> S".
+    iDestruct ("H'" with "S") as (??) "[? Hsafe]"; iExists _; iFrame "%"; iFrame.
     by iApply "IH".
 Qed.
 
@@ -234,7 +226,7 @@ Proof.
   { iDestruct "H" as (??) "?"; exfalso; eapply Hhalt; eauto. }
   iMod "H" as (????) "H".
   iIntros "!>"; iExists _, _, _; iSplit; auto.
-  { iDestruct "H" as (????) "?".
+  { iDestruct "H" as (??? [H ?]) "?".
     by rewrite Hext in H. }
 Qed.
 
@@ -252,7 +244,7 @@ Proof.
   iMod "H" as (??? (Hstep & Hdecay)) "H".
   rewrite -(Hc1 _ _ _ Hstep).
   iIntros "!>"; iExists _, _; iSplit; done.
-  { iDestruct "H" as (??? H) "?".
+  { iDestruct "H" as (??? [H ?]) "?".
     by rewrite Hext in H. }
 Qed.
 
@@ -324,12 +316,12 @@ Qed.
     - iRight; iLeft.
       iMod "H" as (??? (Hc & Hd)) "($ & $)".
       apply Hstep in Hc; eauto.
-    - rewrite Hat_ext; iDestruct "H" as (????) "(S & Hpre & H)".
-      iRight; iRight; iExists _, _, _; iFrame "S Hpre".
+    - rewrite Hat_ext; iDestruct "H" as (??? [Hat Hpre]) "(S & H)".
+      iRight; iRight; iExists _, _, _; iFrame "S".
       iSplit => //.
-      iNext; iIntros (?????).
-      iMod ("H" with "[//]") as "H".
-      iIntros "!> S Hpost"; iDestruct ("H" with "S Hpost") as (? Hafter) "$".
+      iNext; iIntros (?????) "%Hpost".
+      iMod ("H" with "[//] [//]") as "H".
+      iIntros "!> S"; iDestruct ("H" with "S") as (? Hafter) "$".
       apply Hafter_ext in Hafter; eauto.
   Qed.
 
