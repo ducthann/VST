@@ -74,6 +74,40 @@ From iris_ora.algebra Require Import gmap_view.
 Import ThreadPool.
 Set Bullet Behavior "Strict Subproofs".
 
+(* break the logic to extract rmaps *)
+Require Import iris.si_logic.siprop.
+Program Definition si_holds {Σ} (P : iProp Σ) (r : iResUR Σ) : siProp := SiProp (λ n, P n r) _.
+Next Obligation.
+Proof. simpl; intros; eapply ouPred_mono; eauto. Qed.
+
+(* This will already be defined if we bump the ORA version *)
+Local Program Definition ouPred_si_pure_def {M} (Pi : siProp) : ouPred M :=
+  {| ouPred_holds n x := siProp_holds Pi n |}.
+Solve Obligations with naive_solver eauto using siProp_closed.
+Local Definition ouPred_si_pure_aux : seal (@ouPred_si_pure_def).
+Proof. by eexists. Qed.
+Definition ouPred_si_pure := ouPred_si_pure_aux.(unseal).
+Global Arguments ouPred_si_pure {M}.
+Local Definition ouPred_si_pure_unseal :
+  @ouPred_si_pure = @ouPred_si_pure_def := ouPred_si_pure_aux.(seal_eq).
+
+Lemma get_iRes {Σ} (P : iProp Σ) : P ⊢ ∃ r, ouPred_ownM r ∗ ouPred_si_pure (si_holds P r).
+Proof.
+  split => n r ??.
+  ouPred.unseal; exists r.
+  exists r, ε; split3.
+  - by rewrite right_id.
+  - hnf; auto.
+  - rewrite ouPred_si_pure_unseal; auto.
+Qed.
+
+Definition rmap_inG `{H : gen_heapGS A L V Σ} := resource_map.resource_map_inG(resource_mapG := gen_heapGpreS_heap(gen_heapGpreS := gen_heap_inG)).
+
+Definition get_rmap `{H : gen_heapGS A L V Σ} (r : iResUR Σ) :=
+  match r (inG_id rmap_inG) !! gen_heap_name H with
+  | Some σ => view_frag_proj (eq_rect_r ora_ofeO (own.inG_fold σ) (@inG_prf _ _ rmap_inG))
+  | _ => ε end.
+
 Definition funspec_auth `{!funspecGS Σ} m :=
   own (inG0 := funspec_inG) funspec_name (gmap_view.gmap_view_auth (dfrac.DfracOwn 1) m).
 
